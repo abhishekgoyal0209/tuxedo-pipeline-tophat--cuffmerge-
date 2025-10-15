@@ -1,0 +1,107 @@
+#### first of all activae the tophat_env for this
+
+Step 1: Build Bowtie2 Index
+
+# Make sure headers are clean
+awk '/^>/{sub(/ .*/,"",$0)}1' purged.fa > purged_clean.fa
+
+# Build Bowtie2 index
+nohup bowtie2-build purged_clean.fa purged_index > bowtie2_build.log 2>&1 &
+
+
+Expected files:
+
+purged_index.1.bt2
+purged_index.2.bt2
+purged_index.3.bt2
+purged_index.4.bt2
+purged_index.rev.1.bt2
+purged_index.rev.2.bt2
+
+
+
+Step 2(1): TopHat2 Alignment
+
+for sample in ERR10216293 ERR10216294 ERR10216295 ERR10216296
+do
+    mkdir -p ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/$sample
+    nohup tophat2 -p 16 \
+        -o ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/$sample \
+        ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/purged_index \
+        ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/${sample}_1_paired.fastq \
+        ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/${sample}_2_paired.fastq \
+        > ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/$sample/tophat.log 2>&1 &
+done
+
+Step 2(2) : for sample in ERR10216297 ERR10216298 ERR10216299 ERR10216300
+do
+    mkdir -p ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/$sample
+    nohup tophat2 -p 16 \
+        -o ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/$sample \
+        ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/purged_index \
+        ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/${sample}_1_paired.fastq \
+        ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/${sample}_2_paired.fastq \
+        > ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/$sample/tophat.log 2>&1 &
+done
+
+
+
+
+
+
+
+
+
+
+
+
+step 3(1) : cufflinks 
+
+nohup bash -c '
+for sample in ERR10216293 ERR10216294 ERR10216295 ERR10216296
+do
+    mkdir -p ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/cufflinks/$sample
+    cufflinks -p 16 \
+        -o ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/cufflinks/$sample \
+        ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/$sample/accepted_hits.bam \
+        > ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/cufflinks/$sample/cufflinks.log 2>&1
+done
+' > cufflinks_master.log 2>&1 &
+
+
+
+
+
+
+step 3(2): cufflinks 
+
+nohup bash -c '
+for sample in ERR10216297 ERR10216298 ERR10216299 ERR10216300
+do
+    mkdir -p ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/cufflinks/$sample
+    cufflinks -p 20 \
+        -o ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/cufflinks/$sample \
+        ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/$sample/accepted_hits.bam \
+        > ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/cufflinks/$sample/cufflinks.log 2>&1
+done
+' > cufflinks_master_97_100.log 2>&1 &
+
+
+
+
+step 4 : Cuffmerge 
+
+ls -d $PWD/ERR1021629*/transcripts.gtf > assemblies.txt
+
+
+nohup cuffmerge \
+-s ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/purged_clean.fa \
+-p 16 assemblies.txt > cuffmerge.log 2>&1 &
+
+
+
+
+
+
+
+
