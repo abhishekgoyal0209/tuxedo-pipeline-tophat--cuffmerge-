@@ -1,0 +1,9 @@
+featureCounts -T 8 -p -t exon -g gene_id \
+  -a /home/abhishek/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/cufflinks/merged_asm/merged.gtf \
+  -o gene_counts.txt \
+  /home/abhishek/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/ERR10216293/accepted_hits.bam \
+  /home/abhishek/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/ERR10216294/accepted_hits.bam \
+  /home/abhishek/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/ERR10216295/accepted_hits.bam \
+  /home/abhishek/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/ERR10216296/accepted_hits.bam \
+  /home/abhishek/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/ERR10216297/accepted_hits.bam \
+  /home/abhishek/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/ERR10216298/accepted_hits.bam
