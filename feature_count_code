@@ -7,3 +7,10 @@ featureCounts -T 8 -p -t exon -g gene_id \
   /home/abhishek/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/ERR10216296/accepted_hits.bam \
   /home/abhishek/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/ERR10216297/accepted_hits.bam \
   /home/abhishek/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/mapped/ERR10216298/accepted_hits.bam
+
+
+
+Outpur Files 
+
+gene_counts.txt.summary
+gene_counts.txt
