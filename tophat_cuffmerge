@@ -101,6 +101,12 @@ nohup cuffmerge \
 
 
 
+NECESSARY STEP TO GENERATE THE merged_transcripts.fa file 
+
+gffread ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/cufflinks/merged_asm/merged.gtf \
+-g ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/purged_clean.fa \
+-w ~/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/cufflinks/merged_asm/merged_transcripts.fa
+
 
 
 
