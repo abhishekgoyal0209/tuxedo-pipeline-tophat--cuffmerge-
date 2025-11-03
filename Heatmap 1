@@ -1,0 +1,172 @@
+
+data <- data.frame(
+  UniProt_ID = c("F4KGY6", "O49675", "F4I1I4", "P32295", "Q93ZL5", 
+                 "Q7Y201", "Q93WF6", "Q9ZNX9", "Q9FHH8", "A0A0G3VTN5"),
+  Protein_Name = c("Protein REVEILLE 1", 
+                   "Probable carotenoid cleavage dioxygenase 4, chloroplastic", 
+                   "Auxin-responsive protein SAUR67", 
+                   "Indole-3-acetic acid-induced protein ARG7", 
+                   "Cyclic dof factor 2", 
+                   "Probable pectinesterase/pectinesterase inhibitor 13", 
+                   "Protein SENESCENCE-ASSOCIATED GENE 21, mitochondrial", 
+                   "RNA polymerase sigma factor sigE, chloroplastic/mitochondrial", 
+                   "Zinc finger protein CONSTANS-LIKE 5", 
+                   "Protein LATE ELONGATED HYPOCOTYL"),
+  Gene_Symbol = c("RVE1", "CCD4", "SAUR67", "ARG7", "CDF2", 
+                  "PME13", "SAG21", "SIGE", "COL5", "LHY")
+)
+
+# Output dekhne ke liye
+print(data$UniProt_ID)
+
+
+# Read file, skip first line
+df <- read.table("filtered_DESeq2_PRB_vs_PRPD.csv",
+                 header = FALSE,
+                 sep = "",
+                 stringsAsFactors = FALSE,
+                 fill = TRUE,
+                 skip = 1)
+
+# Assign column names
+colnames(df) <- c("XLOC", "baseMean", "log2FoldChange", "lfcSE", "pvalue", "padj")
+
+# Convert numeric columns
+df$baseMean <- as.numeric(df$baseMean)
+df$log2FoldChange <- as.numeric(df$log2FoldChange)
+df$lfcSE <- as.numeric(df$lfcSE)
+df$pvalue <- as.numeric(df$pvalue)
+df$padj <- as.numeric(df$padj)
+
+# Preview
+head(df)
+
+
+library(DESeq2)
+
+
+# 1. Read file
+fc <- read.delim("gene_counts.txt", comment.char="#", stringsAsFactors=FALSE, check.names=FALSE)
+
+# 2 . Extract count matrix (columns 7–12)
+countData <- fc[, 7:12]
+rownames(countData) <- fc$Geneid
+colnames(countData) <- c("ERR10216293", "ERR10216294", "ERR10216295",
+                         "ERR10216296", "ERR10216297", "ERR10216298")
+
+# 3. Extract gene length (column 6)
+gene_length <- fc$Length
+names(gene_length) <- fc$Geneid
+
+# 4. Create metadata
+colData <- data.frame(
+  row.names = colnames(countData),
+  condition = c("PRP", "PRP", "PRB", "PRB", "PRPD", "PRPD")
+)
+
+
+# 5. Compute TPM
+tpm <- apply(countData, 2, function(x) {
+  rate <- x / gene_length
+  rate / sum(rate, na.rm=TRUE) * 1e6
+})
+tpm <- as.data.frame(tpm)
+
+str(tpm)
+
+# Rename TPM columns to tissue-based names
+colnames(tpm) <- c("Petals_1", "Petals_2",
+                   "Bud_1", "Bud_2",
+                   "Stem_1", "Stem_2")
+
+
+str(tpm)
+
+
+
+
+
+str(df)
+
+# Ensure rownames exist in tpm
+rownames(tpm) <- rownames(tpm)
+
+# Subset TPM based on XLOC IDs from df
+tpm_filtered <- tpm[rownames(tpm) %in% df$XLOC, ]
+
+# Check result
+dim(tpm_filtered)
+head(tpm_filtered)
+
+str(tpm_filtered)
+
+
+
+# 1. Read filtered_hits.tsv (2-column file)
+filtered_hits <- read.table("filtered_hits.tsv", header = FALSE, sep = "\t", stringsAsFactors = FALSE)
+colnames(filtered_hits) <- c("XLOC_full", "UniProt_ID")
+
+# 2. Extract only the XLOC part (before first space)
+filtered_hits$XLOC <- sub(" .*", "", filtered_hits$XLOC_full)
+
+# 3. Add XLOC as a column in tpm_filtered (from rownames)
+tpm_filtered$XLOC <- rownames(tpm_filtered)
+
+# 4. Merge using XLOC
+merged_data <- merge(tpm_filtered, filtered_hits[, c("XLOC", "UniProt_ID")], by = "XLOC", all.x = TRUE)
+
+# 5. Check output
+head(merged_data)
+
+# Merge by UniProt_ID
+final_merged <- merge(merged_data, data, by = "UniProt_ID", all.x = TRUE)
+
+
+# Check structure
+str(final_merged)
+
+# Preview first few rows
+head(final_merged)
+
+# Keep only unique UniProt_ID entries (first occurrence retained)
+final_unique <- final_merged[!duplicated(final_merged$UniProt_ID), ]
+
+
+str(final_unique)
+# Load libraries
+library(ggplot2)
+library(reshape2)
+
+# Step 1: Select relevant columns
+expr_cols <- c("Gene_Symbol", "Protein_Name", "Petals_1", "Petals_2", 
+               "Bud_1", "Bud_2", "Stem_1", "Stem_2")
+heat_data <- final_unique[, expr_cols]
+
+# Step 2: Melt into long format for ggplot
+heat_long <- melt(heat_data, 
+                  id.vars = c("Gene_Symbol", "Protein_Name"), 
+                  variable.name = "Sample", 
+                  value.name = "TPM")
+
+# Step 3: Create combined label for gene + protein
+heat_long$Label <- paste0(heat_long$Gene_Symbol, " (", heat_long$Protein_Name, ")")
+
+# Step 4: Plot heatmap
+p <- ggplot(heat_long, aes(x = Sample, y = Label, fill = TPM)) +
+  geom_tile(color = "white") +
+  scale_fill_gradient(low = "white", high = "red") +
+  theme_minimal(base_size = 12) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 10),
+    axis.text.y = element_text(size = 8),
+    axis.title = element_blank(),
+    plot.title = element_text(hjust = 0.5)
+  ) +
+  ggtitle("Expression Heatmap (TPM)") +
+  labs(fill = "TPM")
+
+# Step 5: Save heatmap
+ggsave("TPM_Heatmap_GeneSymbol_ProteinName.png", p, width = 8, height = 6, dpi = 300)
+
+Comments 
+here in this scripts previous formatting of the files has been done to achieve the final file to create the heatmap. 
