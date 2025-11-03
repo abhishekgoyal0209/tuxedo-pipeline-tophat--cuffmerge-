@@ -1,0 +1,74 @@
+uniprot_ids <- c(
+  "Q94EJ6","Q42059","Q05046","Q9FLI4","Q9C7N4","Q9ZUU1","Q9LXI8","Q9C7F7","Q9FJU9",
+  "P50218","Q9ATF5","Q9ZTX8","Q9ZTX8","Q9ZTX8","O82204","O82204","Q9LV33","Q9ZS34",
+  "Q9STM6","Q9SN86","O65660","Q8H1H9","C8YNG6","P0DO70","Q9ZVD5","Q9ZVD5","O22969",
+  "O22969","O22969","Q8LLR1","B9FSC8","Q00874","Q5DWG1","Q8LB81","P43297","O82415",
+  "O82415","O82415","O48802","P21343","Q84VX0","Q9FM65","Q9SFU1","O04997","O82515",
+  "Q8VYN6","Q8VYN6","Q6E593","Q9T0J3","P37142","Q9SCV9","P0C7V7","P27061","P27061",
+  "P27061","O80437","Q8LB81","P21342","P27608","Q94JX5","K4DEY3","K4DEY3","P48979",
+  "Q96558","P27598","Q9SPP9","P34789","P34789","Q9LVD9","Q9LVD9","Q84QU8","Q84T08",
+  "Q9XHS0","Q9FSF0","A0A0S2IHL2","P35684","Q42529","Q94KT8","P27057","P08926",
+  "Q9M8Z8","P27057","P27057","P27057","Q8W1W9","P47925","Q9SJB4","Q05758","O22898",
+  "Q9ZP19","P43309","P42813","Q94CJ5","Q94CJ5","P08926","Q9FF55","Q9STE8",
+  "Q9MB14","Q9FL08","Q9LKA5","P48534","Q9FJL3"
+)
+
+
+library(clusterProfiler)
+library(org.At.tair.db)
+library(biomaRt)
+library(enrichplot)
+library(ggplot2)
+library(pathview)
+library(DOSE)
+
+
+
+
+
+
+# Connect to Ensembl Plants
+mart <- useMart("plants_mart", dataset = "athaliana_eg_gene", host = "https://plants.ensembl.org")
+
+# Map UniProt → TAIR + Entrez
+mapped <- getBM(
+  attributes = c("uniprotswissprot", "tair_symbol", "entrezgene_id"),
+  filters = "uniprotswissprot",
+  values = uniprot_ids,
+  mart = mart
+)
+
+# Clean up
+mapped <- na.omit(mapped)
+colnames(mapped) <- c("UniProt_ID", "TAIR", "ENTREZID")
+
+head(mapped)
+nrow(mapped)
+
+
+
+ego <- enrichGO(
+  gene          = mapped$ENTREZID,
+  OrgDb         = org.At.tair.db,
+  keyType       = "ENTREZID",
+  ont           = "ALL",         # BP, MF, and CC all together
+  pAdjustMethod = "BH",
+  pvalueCutoff  = 0.05,
+  qvalueCutoff  = 0.05,
+  readable      = TRUE
+)
+
+# Save results
+write.csv(as.data.frame(ego), "GO_Enrichment_Plant.csv", row.names = FALSE)
+
+# Plot
+dotplot(ego, showCategory = 20, split = "ONTOLOGY") + facet_grid(ONTOLOGY~., scale="free")
+
+
+
+# Create the plot object
+p <- dotplot(ego, showCategory = 20, split = "ONTOLOGY") +
+  facet_grid(ONTOLOGY~., scale = "free")
+
+# Save as high-resolution image
+ggsave("GO_Enrichment_dotplot.png", plot = p, width = 10, height = 8, dpi = 300)
