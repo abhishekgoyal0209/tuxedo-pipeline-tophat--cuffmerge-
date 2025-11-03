@@ -1,0 +1,76 @@
+# 
+# Automated UniProt Annotation for Top100 Up/Down DEGs
+# Author: Abhishek
+# 
+# CONFIGURATION PATHS
+DIAMOND_DB="/home/abhishek/databases/uniprot/naya_/uniprot_sprot.dmnd"
+TRANSCRIPTS="/home/abhishek/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/cufflinks/merged_asm/merged_transcripts.fa"
+WORKDIR="/home/abhishek/diff_gene_ana/tophat_cufflink_with_nanopore_assembly/feature_count+deseq_se_kiya_hua_diffexp_from_oxford_nanopore"
+
+cd "$WORKDIR" || exit 1
+
+# 1 Create TCONS → XLOC mapping (only once)
+if [ ! -f tcons_xloc_map.tsv ]; then
+  echo "Creating TCONS → XLOC mapping..."
+  grep ">" "$TRANSCRIPTS" | sed 's/>//g' | awk '{print $1, $2}' | sed 's/gene=//g' > tcons_xloc_map.tsv
+fi
+
+# 2 Define comparisons
+comparisons=("PRP_vs_PRB" "PRP_vs_PRPD" "PRB_vs_PRPD")
+directions=("Up" "Down")
+
+# 3 Loop over each comparison and direction
+for comp in "${comparisons[@]}"; do
+  echo "Processing comparison: $comp"
+
+  # Create main folder
+  mkdir -p "$comp"
+
+  for dir in "${directions[@]}"; do
+    echo "   → ${dir} genes"
+    folder="$comp/$dir"
+    mkdir -p "$folder"
+
+    input="Top100_${dir}_${comp}.csv"
+    if [ ! -f "$input" ]; then
+      echo "      Skipping $input (file not found)"
+      continue
+    fi
+
+    # Extract XLOC IDs
+    awk -F',' 'NR>1 {gsub(/"/, "", $1); print $1}' "$input" | sort | uniq > "$folder/Top100_${dir}_${comp}_XLOC.txt"
+
+    # Extract sequences
+    seqkit grep -r -n -f "$folder/Top100_${dir}_${comp}_XLOC.txt" "$TRANSCRIPTS" > "$folder/Top100_${dir}_${comp}_seqs.fa"
+
+    # Run DIAMOND
+    diamond blastx -d "$DIAMOND_DB" \
+      -q "$folder/Top100_${dir}_${comp}_seqs.fa" \
+      -o "$folder/Top100_${dir}_${comp}_hits.tsv" \
+      -f 6 qseqid sseqid \
+      -k 1 --quiet
+
+    # Map TCONS → XLOC
+    awk 'NR==FNR{map[$1]=$2;next}{print map[$1],$2}' tcons_xloc_map.tsv "$folder/Top100_${dir}_${comp}_hits.tsv" > "$folder/Top100_${dir}_${comp}_hits_xloc.tsv"
+
+    # Clean UniProt IDs
+    awk -F'|' '{print $2}' "$folder/Top100_${dir}_${comp}_hits_xloc.tsv" > "$folder/tmp" 
+    paste <(cut -f1 "$folder/Top100_${dir}_${comp}_hits_xloc.tsv") "$folder/tmp" > "$folder/Top100_${dir}_${comp}_hits_clean.tsv"
+    rm "$folder/tmp"
+
+    # Merge UniProt ID into CSV using Python
+    python3 - <<PYCODE
+import pandas as pd
+deg = pd.read_csv("${input}")
+anno = pd.read_csv("${folder}/Top100_${dir}_${comp}_hits_clean.tsv", sep='\t', header=None, names=['XLOC_ID','UniProt_ID'])
+deg.columns = [c.strip().replace('"','') for c in deg.columns]
+deg["XLOC_ID"] = deg[deg.columns[0]].astype(str).str.replace('"','').str.strip()
+annotated = deg.merge(anno, on="XLOC_ID", how="left")
+annotated.to_csv("${folder}/Top100_${dir}_${comp}_annotated.csv", index=False)
+print(f" Annotated: ${folder}/Top100_${dir}_${comp}_annotated.csv")
+PYCODE
+
+  done
+done
+
+echo " All comparisons completed successfully!"
