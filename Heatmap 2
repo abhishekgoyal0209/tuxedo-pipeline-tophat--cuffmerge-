@@ -1,0 +1,246 @@
+library(DESeq2)
+
+
+# 1. Read file
+fc <- read.delim("gene_counts.txt", comment.char="#", stringsAsFactors=FALSE, check.names=FALSE)
+
+# 2. Extract count matrix (columns 7–12)
+countData <- fc[, 7:12]
+rownames(countData) <- fc$Geneid
+colnames(countData) <- c("ERR10216293", "ERR10216294", "ERR10216295",
+                         "ERR10216296", "ERR10216297", "ERR10216298")
+
+# 3. Extract gene length (column 6)
+gene_length <- fc$Length
+names(gene_length) <- fc$Geneid
+
+# 4. Create metadata
+colData <- data.frame(
+  row.names = colnames(countData),
+  condition = c("PRP", "PRP", "PRB", "PRB", "PRPD", "PRPD")
+)
+
+
+# 5. Compute TPM
+tpm <- apply(countData, 2, function(x) {
+  rate <- x / gene_length
+  rate / sum(rate, na.rm=TRUE) * 1e6
+})
+tpm <- as.data.frame(tpm)
+
+str(tpm)
+
+# Rename TPM columns to tissue-based names
+colnames(tpm) <- c("Petals_1", "Petals_2",
+                   "Bud_1", "Bud_2",
+                   "Stem_1", "Stem_2")
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# 1. Base gene info from your file
+genes_interest <- read.delim("matched_genes.tsv", header=FALSE, stringsAsFactors=FALSE)
+genes_interest$XLOC <- sub(" .*", "", genes_interest$V1)
+genes_interest$UniProt <- genes_interest$V2
+
+# 2. Create annotation dataframe manually
+annot <- data.frame(
+  UniProt = c("Q8LLR1", "Q42529", "O80437", "Q9TOJ3", "Q6E593", "Q9FM65", "Q9ZTX8"),
+  GeneSymbol = c("MADS3", "TSA1", "GPAT6", "SAUR16", "BEBT1", "FLA1", "ARF6"),
+  Description = c("MADS-box protein, flower development",
+                  "Tryptophan synthase alpha chain (auxin biosynthetic process)",
+                  "Glycerol-3-phosphate acyltransferase 6 (cutin biosynthetic process)",
+                  "Small auxin upregulated RNA 16 (response to auxin)",
+                  "Benzyl alcohol O-benzoyltransferase 1 (circadian regulation)",
+                  "Fasciclin-like arabinogalactan protein 1 (shoot system development)",
+                  "Auxin response factor 6 (auxin-activated signaling pathway)"),
+  stringsAsFactors = FALSE
+)
+
+# 3.  Merge annotation with XLOC mapping by UniProt ID
+merged_info <- merge(genes_interest, annot, by="UniProt", all.x=TRUE)
+
+# 4.  Reorder columns cleanly
+merged_info <- merged_info[, c("XLOC", "UniProt", "GeneSymbol", "Description")]
+
+
+
+str(merged_info)
+
+head (tpm)
+
+
+
+
+
+
+# Add XLOC as a column in TPM
+tpm$XLOC <- rownames(tpm)
+
+# Merge annotation with TPM by XLOC
+tpm_annotated <- merge(merged_info, tpm, by = "XLOC", all.x = TRUE)
+
+# Reorder columns cleanly
+tpm_annotated <- tpm_annotated[, c("XLOC", "UniProt", "GeneSymbol", "Description",
+                                   "Petals_1", "Petals_2", "Bud_1", "Bud_2", "Stem_1", "Stem_2")]
+
+
+
+library(ggplot2)
+library(reshape2)
+
+# 1. Prepare data
+tpm_annotated$XLOC <- as.character(tpm_annotated$XLOC)
+
+# 2. Reshape long format
+tpm_long <- melt(tpm_annotated,
+                 id.vars = c("XLOC", "GeneSymbol", "Description"),
+                 variable.name = "Tissue",
+                 value.name = "TPM")
+
+# 3. Ensure numeric TPM
+tpm_long$TPM <- as.numeric(tpm_long$TPM)
+tpm_long$TPM[is.na(tpm_long$TPM)] <- 0
+
+# 4. Add log2 transform
+tpm_long$TPM_log2 <- log2(tpm_long$TPM + 1)
+
+# 5. Combine symbol + short description for y-axis labels
+tpm_long$Label <- paste0(tpm_long$GeneSymbol, " — ", tpm_long$Description)
+
+# 6. Plot heatmap
+p <- ggplot(tpm_long, aes(x = Tissue, y = Label, fill = TPM_log2)) +
+  geom_tile(color = "white") +
+  scale_fill_gradient(low = "white", high = "red", name = "log2(TPM+1)") +
+  theme_minimal(base_size = 10) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    axis.title.x = element_blank(),
+    axis.title.y = element_blank(),
+    panel.grid = element_blank(),
+    plot.title = element_text(size = 12, face = "bold")
+  ) +
+  ggtitle("TPM Heatmap (GeneSymbol + Description)") +
+  coord_fixed()
+
+# 7. Display and save
+print(p)
+ggsave("TPM_heatmap_gene_description.pdf", p, width = 9, height = 4)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# Clean XLOC IDs
+genes_interest <- read.delim("matched_genes.tsv", header=FALSE, stringsAsFactors=FALSE)
+genes_interest$XLOC <- sub(" .*", "", genes_interest$V1)  # take only first word before space
+
+# Extract gene list
+gene_list <- genes_interest$XLOC
+
+# Subset TPM matrix
+tpm_subset <- tpm[rownames(tpm) %in% gene_list, ]
+
+str(tpm_subset)
+
+
+
+
+library(ggplot2)
+library(reshape2)
+
+# Prepare data for ggplot
+tpm_subset$Gene <- rownames(tpm_subset)
+tpm_melt <- melt(tpm_subset, id.vars = "Gene", variable.name = "Sample", value.name = "TPM")
+
+# Optional log2 transform for better visualization
+tpm_melt$TPM_log2 <- log2(tpm_melt$TPM + 1)
+
+# Plot heatmap
+ggplot(tpm_melt, aes(x = Sample, y = Gene, fill = TPM_log2)) +
+  geom_tile(color = "white") +
+  scale_fill_gradient(low = "white", high = "red", name = "log2(TPM+1)") +
+  theme_minimal(base_size = 12) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        axis.title.x = element_blank(),
+        axis.title.y = element_blank()) +
+  ggtitle("TPM Heatmap (PRB vs PRPD)") +
+  coord_fixed()
+
+
+
+
+
+# Save as PDF
+ggsave("TPM_heatmap_PRB_vs_PRPD_ggplot.pdf", width = 6, height = 4)
+
+
+
+
+
+
+
+
