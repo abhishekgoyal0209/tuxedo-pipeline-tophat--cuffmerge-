@@ -1,0 +1,303 @@
+library(DESeq2)
+
+
+fc <- read.delim("gene_counts.txt", comment.char="#", stringsAsFactors=FALSE, check.names=FALSE)
+str(fc)
+
+# Check structure
+cat("Number of genes (rows):", nrow(fc), "\n")
+cat("Number of columns:", ncol(fc), "\n")
+
+
+
+
+
+
+
+
+# 3. Fix column names (shorten BAM paths)
+# ---------------------------
+# Extract only sample IDs like ERR10216293, ERR10216294, etc.
+colnames(fc) <- sub(".*/mapped/(.*?)/accepted_hits.bam", "\\1", colnames(fc))
+
+# Verify clean names
+print(colnames(fc))
+
+
+
+
+
+
+# 4. Extract count matrix
+# ---------------------------
+countData <- fc[, 7:ncol(fc)]       # columns 7–12 contain raw counts
+rownames(countData) <- fc$Geneid    # set gene IDs as row names
+
+
+
+
+
+
+
+
+# 5. Create metadata (colData)
+# ---------------------------
+# This matches your sample information table
+colData <- data.frame(
+  row.names = colnames(countData),
+  condition = c("PRP","PRP","PRB","PRB","PRPD","PRPD")
+)
+# Check metadata
+print(colData)
+
+
+
+
+
+
+# 6. Create DESeq2 dataset
+# ---------------------------
+dds <- DESeqDataSetFromMatrix(countData = countData,
+                              colData = colData,
+                              design = ~ condition)
+
+
+# Optional: filter out low-count genes (improves power)
+dds <- dds[rowSums(counts(dds)) >= 10, ]
+cat("Genes retained after filtering:", nrow(dds), "\n")
+
+
+
+
+
+
+
+
+# 7. Run DESeq2 normalization + DE analysis
+# ---------------------------
+dds <- DESeq(dds)
+# Check size factors (normalization)
+sf <- sizeFactors(dds)
+print(sf)
+
+
+write.csv(data.frame(sample=names(sf), sizeFactor=sf), "size_factors.csv", row.names=FALSE)
+
+
+
+
+
+
+
+
+
+
+
+
+
+# 8. Variance-stabilizing transformation for plotting
+# ---------------------------
+vsd <- vst(dds, blind=FALSE)
+write.csv(assay(vsd), "vst_counts.csv")
+
+
+library(pheatmap)
+
+# Sample distance heatmap
+sampleDists <- dist(t(assay(vsd)))
+sampleDistMat <- as.matrix(sampleDists)
+rownames(sampleDistMat) <- colnames(vsd)
+colnames(sampleDistMat) <- colnames(vsd)
+pdf("sample_distance_heatmap.pdf", width=6, height=5)
+pheatmap(sampleDistMat, clustering_distance_rows=sampleDists,
+         clustering_distance_cols=sampleDists,
+         main="Sample distance (VST-normalized)")
+dev.off()
+
+
+
+
+
+
+library(ggplot2)
+# PCA plot
+pdf("PCA_plot.pdf", width=6, height=5)
+plotPCA(vsd, intgroup="condition") + ggtitle("PCA: PRP, PRB, PRPD")
+dev.off()
+
+
+pcaData <- plotPCA(vsd, intgroup="condition", returnData=TRUE)
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+ggplot(pcaData, aes(x=PC1, y=PC2, color=condition)) +
+  geom_point(size=3) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA: PRP, PRB, PRPD") +
+  theme_minimal()
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# ==========================================
+# UNIVERSAL DIFFERENTIAL EXPRESSION SCRIPT 
+# ==========================================
+
+# Load packages
+library(DESeq2)
+library(ggplot2)
+library(apeglm)
+library(ashr)
+
+# ===============================
+# Function: compare_DE
+# ===============================
+compare_DE <- function(dds, cond1, cond2) {
+  cat("\n=====================================\n")
+  cat("🔬 Running DESeq2 comparison:", cond1, "vs", cond2, "\n")
+  cat("=====================================\n")
+  
+  # Get available coefficients
+  coefs <- resultsNames(dds)
+  cat("Available coefficients:\n")
+  print(coefs)
+  
+  # Check if direct contrast exists
+  coef_direct <- grep(paste0("condition_", cond1, "_vs_", cond2), coefs, value=TRUE)
+  coef_reverse <- grep(paste0("condition_", cond2, "_vs_", cond1), coefs, value=TRUE)
+  
+  # Choose contrast type
+  if (length(coef_direct) == 1) {
+    cat("Direct coefficient found:", coef_direct, "\n")
+    res <- results(dds, contrast=c("condition", cond1, cond2))
+    res <- lfcShrink(dds, coef=coef_direct, type="apeglm")
+    
+  } else if (length(coef_reverse) == 1) {
+    cat("Using reverse coefficient:", coef_reverse, "(will invert sign)\n")
+    res_tmp <- lfcShrink(dds, coef=coef_reverse, type="apeglm")
+    res <- as.data.frame(res_tmp)
+    res$log2FoldChange <- -res$log2FoldChange
+    
+  } else {
+    # Indirect comparison via reference (multi-coef contrast)
+    cat(" No direct coef found. Using list contrast (via shared reference)\n")
+    coef_A <- grep(paste0("condition_", cond1, "_vs_"), coefs, value=TRUE)
+    coef_B <- grep(paste0("condition_", cond2, "_vs_"), coefs, value=TRUE)
+    
+    if (length(coef_A) == 0 | length(coef_B) == 0)
+      stop("Could not find suitable reference for contrast.")
+    
+    cat("Using list contrast between:\n", coef_A, "and", coef_B, "\n")
+    res <- lfcShrink(dds,
+                     contrast=list(c(coef_A, coef_B)),
+                     type="ashr")
+  }
+  
+  # Convert to data frame
+  resdf <- as.data.frame(res)
+  resOrdered <- resdf[order(resdf$padj), ]
+  
+  # Save complete result
+  comp_name <- paste0(cond1, "_vs_", cond2)
+  write.csv(resOrdered, paste0("DESeq2_", comp_name, ".csv"), row.names=TRUE)
+  
+  # Filter significant
+  sig <- subset(resOrdered, padj < 0.05 & !is.na(padj))
+  write.csv(sig, paste0("DESeq2_", comp_name, "_sig.csv"), row.names=TRUE)
+  
+  # Extract top 100 up/down safely
+  if (nrow(sig) > 0) {
+    sig_up <- subset(sig, log2FoldChange > 0)
+    sig_down <- subset(sig, log2FoldChange < 0)
+    
+    top100_up <- if (nrow(sig_up) > 0) head(sig_up[order(-sig_up$log2FoldChange), ], 100) else data.frame()
+    top100_down <- if (nrow(sig_down) > 0) head(sig_down[order(sig_down$log2FoldChange), ], 100) else data.frame()
+    
+    if (nrow(top100_up) > 0) {
+      write.csv(top100_up, paste0("Top100_Up_", comp_name, ".csv"), row.names=TRUE)
+      cat(" Upregulated genes:", nrow(top100_up), "\n")
+    } else {
+      cat(" No significantly upregulated genes found.\n")
+    }
+    
+    if (nrow(top100_down) > 0) {
+      write.csv(top100_down, paste0("Top100_Down_", comp_name, ".csv"), row.names=TRUE)
+      cat(" Downregulated genes:", nrow(top100_down), "\n")
+    } else {
+      cat(" No significantly downregulated genes found.\n")
+    }
+  } else {
+    cat(" No significant genes detected for this comparison.\n")
+  }
+  
+  # Volcano plot (if any significant genes)
+  if (nrow(resdf) > 0) {
+    resOrdered$negLogP <- -log10(resOrdered$pvalue + 1e-300)
+    resOrdered$signif <- ifelse(resOrdered$padj < 0.05, "FDR<0.05", "NS")
+    
+    g <- ggplot(resOrdered, aes(x=log2FoldChange, y=negLogP, color=signif)) +
+      geom_point(alpha=0.6, size=1.2) +
+      theme_minimal() +
+      scale_color_manual(values=c("grey","red")) +
+      xlab("log2 Fold Change") + ylab("-log10(p-value)") +
+      ggtitle(paste("Volcano plot:", comp_name))
+    
+    if (exists("top100_up") && nrow(top100_up) > 0)
+      g <- g + geom_point(data=top100_up, aes(x=log2FoldChange, y=-log10(pvalue)), color="blue", size=1.5)
+    if (exists("top100_down") && nrow(top100_down) > 0)
+      g <- g + geom_point(data=top100_down, aes(x=log2FoldChange, y=-log10(pvalue)), color="green", size=1.5)
+    
+    pdf(paste0("Volcano_", comp_name, ".pdf"), width=6, height=5)
+    print(g)
+    dev.off()
+  }
+  
+  cat("\nComparison complete:", comp_name, "\n")
+}
+
+# ===============================
+# Run comparisons
+# ===============================
+
+compare_DE(dds, "PRP", "PRB")
+compare_DE(dds, "PRP", "PRPD")
+compare_DE(dds, "PRB", "PRPD")
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
